@@ -33,9 +33,18 @@ void WindowManagerPlugin::HandleMethodCall(
         } else {
             result->Error("INVALID_ARGUMENT", "Expected boolean argument");
         }
-    } else if (method_call.method_name() == "setFullscreen") {
-        SetFullscreen(g_window_handle);
+    } else if (method_call.method_name() == "setFullScreen") {
+        const auto& arguments = method_call.arguments();
+    if (const bool* enabled = std::get_if<bool>(&*arguments)) {
+        if (*enabled) {
+            SetFullscreen(g_window_handle);
+        } else {
+            // optional exit fullscreen
+        }
         result->Success();
+    } else {
+        result->Error("INVALID_ARGUMENT", "Expected boolean argument");
+    }
     } else if (method_call.method_name() == "setAlwaysOnTop") {
         const auto& arguments = method_call.arguments();
         if (const bool* enabled = std::get_if<bool>(&*arguments)) {
@@ -43,6 +52,23 @@ void WindowManagerPlugin::HandleMethodCall(
             result->Success();
         } else {
             result->Error("INVALID_ARGUMENT", "Expected boolean argument");
+        }
+    } 
+    else if (method_call.method_name() == "getMousePosition") {
+        // NEW METHOD: Get mouse position relative to window
+        POINT mousePos;
+        if (GetCursorPos(&mousePos)) {
+            // Convert screen coordinates to window coordinates
+            if (ScreenToClient(g_window_handle, &mousePos)) {
+                flutter::EncodableMap position_map;
+                position_map[flutter::EncodableValue("x")] = flutter::EncodableValue(static_cast<double>(mousePos.x));
+                position_map[flutter::EncodableValue("y")] = flutter::EncodableValue(static_cast<double>(mousePos.y));
+                result->Success(flutter::EncodableValue(position_map));
+            } else {
+                result->Error("CONVERSION_FAILED", "Failed to convert coordinates");
+            }
+        } else {
+            result->Error("GET_CURSOR_FAILED", "Failed to get cursor position");
         }
     } else {
         result->NotImplemented();

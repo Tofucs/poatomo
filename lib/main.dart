@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 
-import 'package:poat20/components/canvas.dart';
+import 'components/canvas.dart';
+import 'components/settings.dart';
+import 'components/windowmanager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +50,12 @@ class HomeApp extends StatefulWidget {
 class _HomeAppState extends State<HomeApp> {
   bool _isClickThrough = false;
   bool _showControls = false;
+  bool _showSettings = false;
+  bool isTemporarilyInteractive = false;
+  bool isSettingsHovered = false;
+  LogicalKeyboardKey imageKeybind = LogicalKeyboardKey.keyI;
+
+  Color mainColor = const Color.fromARGB(117, 69, 60, 146);
 
   @override
   void initState() {
@@ -57,14 +65,51 @@ class _HomeAppState extends State<HomeApp> {
 
   Future<void> _setupWindow() async {
     await Future.delayed(Duration(milliseconds: 500));
+    await WindowManager.setFullscreen(true);
     await WindowManager.setAlwaysOnTop(true);
-    await WindowManager.setClickThrough(_isClickThrough);
+    await WindowManager.setClickThrough(true);
   }
 
-  Future<void> _toggleClickThrough() async {
+  Future<void> onHoverInteractiveElement(bool isHovering) async {
+    if (isTemporarilyInteractive != isHovering) {
+      isTemporarilyInteractive = isHovering;
+      // Disable click-through when hovering, enable when not
+      await WindowManager.setClickThrough(!isHovering);
+      setState(() {});
+    }
+  }
+
+  Future<void> toggleClickThrough() async {
     _isClickThrough = !_isClickThrough;
     await WindowManager.setClickThrough(_isClickThrough);
     setState(() {});
+  }
+
+  void openSettings() {
+    setState(() {
+      _showSettings = true;
+      WindowManager.setClickThrough(false);
+    });
+  }
+
+  void closeSettings() {
+    setState(() {
+      _showSettings = false;
+      WindowManager.setClickThrough(true);
+    });
+  }
+
+  void updateMainColor(Color newColor) {
+    setState(() {
+      mainColor = newColor;
+    });
+  }
+
+  void onHoverSettings(bool isHovering) {
+    if (isSettingsHovered != isHovering) {
+      isSettingsHovered = isHovering;
+      setState(() {});
+    }
   }
 
   @override
@@ -79,59 +124,79 @@ class _HomeAppState extends State<HomeApp> {
             switch (event.logicalKey) {
               case LogicalKeyboardKey.escape:
                 SystemNavigator.pop();
-                break;
               case LogicalKeyboardKey.space:
-                _toggleClickThrough();
-                break;
-              case LogicalKeyboardKey.tab:
+                toggleClickThrough();
+              case LogicalKeyboardKey.shift:
                 setState(() => _showControls = !_showControls);
-                break;
+              case LogicalKeyboardKey.tab:
+                if (!_showSettings) {
+                  openSettings();
+                }
             }
           }
         },
         child: Stack(
           children: [
             // Main pinboard canvas
-            Canvas(isClickThrough: _isClickThrough),
-
-            // Status indicator
-            Positioned(
-              top: 10,
-              right: 10,
-              child: Container(
-                padding: EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _isClickThrough
-                      ? Colors.red.withOpacity(0.9)
-                      : Colors.green.withOpacity(0.9),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white, width: 1),
-                ),
-                child: Text(
-                  _isClickThrough ? 'Click-Through' : 'Interactive',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
+            Canvas(
+              color: mainColor,
+              onHoverInteractiveElement: onHoverInteractiveElement,
+              onHoverSettings: onHoverSettings,
+              pauseMousePolling: _showSettings,
+              imageKeybind: imageKeybind,
             ),
+            if (_showSettings)
+              SettingsOverlay(
+                mainColor: mainColor,
+                onColorChanged: updateMainColor,
+                onClose: closeSettings,
+                onImageKeybindChanged: (newKey) =>
+                    setState(() => imageKeybind = newKey),
+              ),
 
-            // Instructions (only show when interactive)
-            if (!_isClickThrough)
+            if (!_showSettings)
               Positioned(
-                top: 50,
-                left: 10,
-                child: Container(
-                  padding: EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.7),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Canvas Mode:\n• Tap to add note\n• Drag to move\n• Double-tap to edit\n• Hover + X to delete',
-                    style: TextStyle(color: Colors.white, fontSize: 11),
+                top: 100,
+                right: 10,
+                child: AnimatedScale(
+                  scale: isSettingsHovered ? 1.15 : 1.0,
+                  duration: Duration(milliseconds: 200),
+                  curve: Curves.easeOutBack,
+                  child: GestureDetector(
+                    onTap: openSettings,
+                    child: Container(
+                      padding: EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            mainColor,
+                            const Color.fromARGB(255, 226, 226, 226),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isTemporarilyInteractive
+                              ? Colors.white
+                              : mainColor,
+                          width: isTemporarilyInteractive ? 1.2 : 1,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: isSettingsHovered
+                                ? const Color.fromARGB(100, 255, 255, 255)
+                                : mainColor,
+                            blurRadius: isSettingsHovered ? 10 : 5,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.settings, color: Colors.white, size: 16),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -142,100 +207,79 @@ class _HomeAppState extends State<HomeApp> {
   }
 }
 
-class DraggableNote extends StatefulWidget {
-  final String initialText;
+class SettingsButton extends StatefulWidget {
+  final VoidCallback onSettingsTap;
+  final bool showSettings;
 
-  const DraggableNote({Key? key, required this.initialText}) : super(key: key);
+  const SettingsButton({
+    Key? key,
+    required this.onSettingsTap,
+    required this.showSettings,
+  }) : super(key: key);
 
   @override
-  State<DraggableNote> createState() => _DraggableNoteState();
+  State<SettingsButton> createState() => _SettingsButtonState();
 }
 
-class _DraggableNoteState extends State<DraggableNote> {
-  late String text;
-  bool isEditing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    text = widget.initialText;
-  }
+class _SettingsButtonState extends State<SettingsButton> {
+  bool isHovered = false;
 
   @override
   Widget build(BuildContext context) {
-    return Draggable(
-      feedback: _buildNoteCard(isDragging: true),
+    if (widget.showSettings) return SizedBox.shrink();
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => isHovered = true),
+      onExit: (_) => setState(() => isHovered = false),
       child: GestureDetector(
-        onDoubleTap: () => setState(() => isEditing = true),
-        child: _buildNoteCard(),
+        onTap: widget.onSettingsTap,
+        child: AnimatedContainer(
+          duration: Duration(milliseconds: 200),
+          padding: EdgeInsets.all(isHovered ? 12 : 8),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.blue.withOpacity(0.9),
+                Colors.purple.withOpacity(0.8),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white, width: 2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.blue.withOpacity(0.5),
+                blurRadius: isHovered ? 15 : 8,
+                offset: Offset(0, isHovered ? 6 : 3),
+                spreadRadius: isHovered ? 2 : 0,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.settings,
+                color: Colors.white,
+                size: isHovered ? 20 : 16,
+              ),
+              if (isHovered) ...[
+                SizedBox(width: 8),
+                Text(
+                  'SETTINGS',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
-      onDragEnd: (details) {
-        // Could save position here
-        print('Note moved to: ${details.offset}');
-      },
     );
-  }
-
-  Widget _buildNoteCard({bool isDragging = false}) {
-    return Container(
-      width: 200,
-      constraints: BoxConstraints(minHeight: 100),
-      padding: EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isDragging
-            ? Colors.yellow.withAlpha(200)
-            : Colors.yellow.withAlpha(230),
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(2, 2)),
-        ],
-      ),
-      child: isEditing && !isDragging
-          ? TextField(
-              controller: TextEditingController(text: text),
-              decoration: InputDecoration.collapsed(hintText: 'Enter text...'),
-              maxLines: null,
-              autofocus: true,
-              onSubmitted: (newText) {
-                setState(() {
-                  text = newText;
-                  isEditing = false;
-                });
-              },
-              onEditingComplete: () {
-                setState(() => isEditing = false);
-              },
-            )
-          : Text(text, style: TextStyle(color: Colors.black87, fontSize: 14)),
-    );
-  }
-}
-
-class WindowManager {
-  static const MethodChannel _channel = MethodChannel('window_manager');
-
-  static Future<void> setClickThrough(bool enabled) async {
-    try {
-      await _channel.invokeMethod('setClickThrough', enabled);
-    } on PlatformException catch (e) {
-      print("Failed to set click through: ${e.message}");
-    }
-  }
-
-  static Future<void> setFullscreen() async {
-    try {
-      await _channel.invokeMethod('setFullscreen');
-    } on PlatformException catch (e) {
-      print("Failed to set fullscreen: ${e.message}");
-    }
-  }
-
-  static Future<void> setAlwaysOnTop(bool enabled) async {
-    try {
-      await _channel.invokeMethod('setAlwaysOnTop', enabled);
-    } on PlatformException catch (e) {
-      print("Failed to set always on top: ${e.message}");
-    }
   }
 }
 
